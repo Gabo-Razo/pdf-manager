@@ -2,12 +2,12 @@
 
 <img src="https://img.shields.io/badge/Ruby-CC342D?style=for-the-badge&logo=ruby&logoColor=white" />
 <img src="https://img.shields.io/badge/GTK3-4A90D9?style=for-the-badge&logo=gnome&logoColor=white" />
-<img src="https://img.shields.io/badge/Platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" />
+<img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6?style=for-the-badge&logo=windows&logoColor=white" />
 <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" />
 
 # 📄 Only PDF
 
-**A lightweight desktop application for Windows to manage, convert, merge, and view PDF files — all from a clean and intuitive GUI.**
+**A lightweight desktop application for Windows and Linux to manage, convert, merge, and view PDF files — all from a clean and intuitive GUI.**
 
 </div>
 
@@ -20,21 +20,31 @@
 - **Merge PDFs** — Join multiple PDF files into one, preserving all pages and order.
 - **PDF Viewer** — Open and navigate any PDF directly inside the app, with zoom controls and page navigation.
 - **Auto output folder** — All generated PDFs are automatically saved to a `PDFS/` folder in the app directory. The folder is created automatically if it doesn't exist.
-- **Drag & Drop support** — Drag files directly into the app window for a frictionless workflow.
+- **Drag & Drop support** — Drag files directly into the app window for a frictionless workflow. *(See platform notes below.)*
 
 ---
 
 ## 🖥️ Platform
 
-> **Only PDF currently runs on Windows only.**
+Only PDF runs on **Windows** and **Linux**.
 
-The application relies on GTK3 bindings for Ruby and the Windows-native file explorer integration (`explorer`). Cross-platform support is not available at this time.
+| Feature | Windows | Linux |
+|---|---|---|
+| Image to PDF | ✅ | ✅ |
+| Multiple Images to PDF | ✅ | ✅ |
+| Merge PDFs | ✅ | ✅ |
+| PDF Viewer | ✅ | ✅ |
+| Drag & Drop — PDFs | ✅ | ✅ |
+| Drag & Drop — Images | ✅ | ⚠️ May not work depending on desktop environment |
+| File explorer (button) | ✅ | ✅ |
+
+> **Linux note:** Dragging images directly into the app may not work on all desktop environments. Use the **📂 Explorador** button to browse and select image files instead — it works reliably on all platforms.
 
 ---
 
 ## 📦 Requirements
 
-- [Ruby](https://rubyinstaller.org/) (recommended: Ruby 3.x via RubyInstaller for Windows)
+- [Ruby](https://rubyinstaller.org/) (Windows) or system Ruby (Linux, recommended 3.x)
 - The following gems:
 
 ```
@@ -67,7 +77,9 @@ For PDF viewing support, also install:
 gem install poppler
 ```
 
-> ⚠️ The `poppler` gem requires the Poppler native library. On Windows, it is recommended to install it via [MSYS2](https://www.msys2.org/) or the RubyInstaller DevKit.
+> ⚠️ The `poppler` gem requires the Poppler native library.
+> - **Windows:** Install via [MSYS2](https://www.msys2.org/) or the RubyInstaller DevKit.
+> - **Linux:** Install via your package manager, e.g. `sudo apt install libpoppler-glib-dev` (Debian/Ubuntu) or `sudo dnf install poppler-glib-devel` (Fedora).
 
 **3. Run the application**
 

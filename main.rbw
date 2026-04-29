@@ -18,7 +18,7 @@ class OnlyPdfApp
     FileUtils.mkdir_p(@pdf_dir)
     
     @archivos_cargados = []
-    
+        
     @pdf_documento_actual = nil
     @pagina_actual_pdf = 0
     @total_paginas_pdf = 0
@@ -29,12 +29,15 @@ class OnlyPdfApp
   end
 
   def configurar_css
+    titulo_size = Gem.win_platform? ? "32px" : "22px"
+    subtitulo_size = Gem.win_platform? ? "16px" : "13px"
+    btn_padding = Gem.win_platform? ? "10px" : "6px"
     css = "
       window { background-color: #f8f9fa; }
-      #titulo_principal { font-size: 32px; font-weight: bold; color: #dc3545; margin-bottom: 10px; }
-      #subtitulo { font-size: 16px; color: #6c757d; margin-bottom: 30px; }
+      #titulo_principal { font-size: #{titulo_size}; font-weight: bold; color: #dc3545; margin-bottom: 10px; }
+      #subtitulo { font-size: #{subtitulo_size}; color: #6c757d; margin-bottom: 30px; }
       
-      button { font-size: 14px; font-weight: bold; padding: 10px; border-radius: 5px; background-image: none; text-shadow: none; box-shadow: none; }
+      button { font-size: 14px; font-weight: bold; padding: #{btn_padding}; border-radius: 5px; background-image: none; text-shadow: none; box-shadow: none; }
       button label { color: inherit; }
       
       button.menu-btn { background-color: #ffffff; color: #000000; border: 2px solid #dee2e6; margin-bottom: 10px; }
@@ -61,7 +64,8 @@ class OnlyPdfApp
 
   def setup_ui
     @window = Gtk::Window.new("Only PDF")
-    @window.set_default_size(700, 800)
+    tamano = Gem.win_platform? ? [700, 800] : [520, 500]
+    @window.set_default_size(*tamano)
     @window.set_window_position(:center)
     @window.signal_connect("destroy") { Gtk.main_quit }
 
@@ -137,10 +141,20 @@ class OnlyPdfApp
     tv.editable = false
     tv.cursor_visible = false
     
-    tv.drag_dest_set(Gtk::DestDefaults::ALL, [["text/uri-list", :other_app, 0]], :copy)
+    targets = [
+      ["text/uri-list",              0, 0],
+      ["text/plain",                 0, 1],
+      ["application/x-kde-urilist", 0, 2],
+      ["STRING",                     0, 3]
+    ]
+    tv.drag_dest_set(Gtk::DestDefaults::ALL, targets, :copy)
     tv.signal_connect("drag-data-received") do |_widget, context, _x, _y, data, _info, time|
-      procesar_arrastre(data.uris, modo)
-      # CORRECCIÓN: Sintaxis actualizada de GTK3 para evitar el warning
+      uris = data.uris
+      if uris.nil? || uris.empty?
+        raw = data.text || data.data&.pack('C*')&.force_encoding('UTF-8')
+        uris = raw.to_s.split(/\r?\n/).map(&:strip).reject(&:empty?) if raw
+      end
+      procesar_arrastre(uris || [], modo)
       context.finish(success: true, delete: false, time: time)
     end
     
@@ -213,12 +227,23 @@ class OnlyPdfApp
 
     @area_visor = Gtk::DrawingArea.new
     @area_visor.set_name("area_visor")
-    @area_visor.set_size_request(-1, 550)
+    visor_alto = Gem.win_platform? ? 550 : 300
+    @area_visor.set_size_request(-1, visor_alto)
     
-    @area_visor.drag_dest_set(Gtk::DestDefaults::ALL, [["text/uri-list", :other_app, 0]], :copy)
+    targets_visor = [
+      ["text/uri-list",              0, 0],
+      ["text/plain",                 0, 1],
+      ["application/x-kde-urilist", 0, 2],
+      ["STRING",                     0, 3]
+    ]
+    @area_visor.drag_dest_set(Gtk::DestDefaults::ALL, targets_visor, :copy)
     @area_visor.signal_connect("drag-data-received") do |_widget, context, _x, _y, data, _info, time|
-      procesar_arrastre(data.uris, :view_pdf)
-      # CORRECCIÓN: Sintaxis actualizada
+      uris = data.uris
+      if uris.nil? || uris.empty?
+        raw = data.text || data.data&.pack('C*')&.force_encoding('UTF-8')
+        uris = raw.to_s.split(/\r?\n/).map(&:strip).reject(&:empty?) if raw
+      end
+      procesar_arrastre(uris || [], :view_pdf)
       context.finish(success: true, delete: false, time: time)
     end
 
@@ -299,9 +324,13 @@ class OnlyPdfApp
     end
 
     begin
-      path_decoded = URI.decode_www_form_component(ruta.strip.sub(/^file:\/\/\//, ''))
-      uri = "file://#{path_decoded.gsub('\\', '/')}"
-      uri = "file:///#{ruta.gsub('\\', '/')}" if Gem.win_platform?
+      # ruta ya llega como path limpio (sin file://)
+      ruta_limpia = ruta.strip
+      if Gem.win_platform?
+        uri = "file:///#{ruta_limpia.gsub('\\', '/')}"
+      else
+        uri = "file://#{ruta_limpia}"
+      end
       
       @pdf_documento_actual = Poppler::Document.new(uri)
       @total_paginas_pdf = @pdf_documento_actual.n_pages
@@ -414,7 +443,7 @@ class OnlyPdfApp
     if modo == :view_pdf
       @pdf_documento_actual = nil
       @lbl_estado_visor.text = "Arrastra un PDF aquí o usa el botón"
-      @area_visor.set_size_request(-1, 550) 
+      @area_visor.set_size_request(-1, Gem.win_platform? ? 550 : 300)
       
       actualizar_controles_visor
       @area_visor.queue_draw
@@ -431,7 +460,17 @@ class OnlyPdfApp
     archivos_validos = []
     
     uris.each do |uri|
-      ruta = URI.decode_www_form_component(uri.strip.sub(/^file:\/\/\//, '')).gsub('/', '\\')
+      uri_limpia = uri.strip.chomp("\r").chomp("\n")
+      next if uri_limpia.empty? || uri_limpia.start_with?('#')
+      
+      ruta = if Gem.win_platform?
+        URI.decode_www_form_component(uri_limpia).sub(/^file:\/\/\//, '').gsub('/', '\\')
+      else
+        # Maneja: file:///ruta, file://localhost/ruta, file://hostname/ruta
+        decoded = URI.decode_www_form_component(uri_limpia)
+        decoded.sub(/^file:\/\/[^\/]*/,'')
+      end
+      next if ruta.empty? || !File.exist?(ruta)
       ext = File.extname(ruta).downcase
       
       if [:merge_pdf, :view_pdf].include?(modo) && ext == '.pdf'
@@ -540,7 +579,11 @@ class OnlyPdfApp
       mostrar_msj("¡Éxito!", "Proceso terminado con éxito.\nRevisa la carpeta /PDFS/ en el escritorio.")
       @archivos_cargados.clear
       actualizar_lista(modo)
-      system("explorer #{@pdf_dir.gsub('/', '\\')}")
+      if Gem.win_platform?
+        system("explorer #{@pdf_dir.gsub('/', '\\')}")
+      else
+        system("xdg-open '#{@pdf_dir}'")
+      end
       
     rescue => e
       mostrar_msj("Error Crítico", "Error: #{e.message}")
