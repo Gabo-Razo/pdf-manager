@@ -35,10 +35,10 @@ Only PDF runs on **Windows** and **Linux**.
 | Merge PDFs | ✅ | ✅ |
 | PDF Viewer | ✅ | ✅ |
 | Drag & Drop — PDFs | ✅ | ✅ |
-| Drag & Drop — Images | ✅ | ⚠️ May not work depending on desktop environment |
+| Drag & Drop — Images | ✅ | ✅ |
 | File explorer (button) | ✅ | ✅ |
 
-> **Linux note:** Dragging images directly into the app may not work on all desktop environments. Use the **📂 Explorador** button to browse and select image files instead — it works reliably on all platforms.
+> **Linux note:** While GTK3 natively blocks image drag-and-drop on certain widgets, this application includes a custom implementation to ensure dragging and dropping images works flawlessly across Linux desktop environments.
 
 ---
 

@@ -3,6 +3,7 @@ require 'combine_pdf'
 require 'prawn'
 require 'fileutils'
 require 'uri'
+require 'cgi'
 
 begin
   require 'poppler'
@@ -84,8 +85,6 @@ class OnlyPdfApp
     Gtk.main
   end
 
-  # --- MENÚ ---
-
   def crear_menu_principal
     vbox = Gtk::Box.new(:vertical, 5)
     vbox.set_border_width(40)
@@ -124,8 +123,6 @@ class OnlyPdfApp
     vbox
   end
 
-  # --- VISTA ESTÁNDAR (IMÁGENES Y UNIR) ---
-
   def crear_vista_trabajo(titulo, modo)
     vbox = Gtk::Box.new(:vertical, 10)
     vbox.set_border_width(20)
@@ -141,14 +138,23 @@ class OnlyPdfApp
     tv.editable = false
     tv.cursor_visible = false
     
+    tv.drag_dest_set(Gtk::DestDefaults::ALL, [], :copy)
+
+    tv.drag_dest_unset 
+    instance_variable_set("@tv_#{modo}", tv)
+
+    scroll = Gtk::ScrolledWindow.new
+    scroll.add(tv)
+    
     targets = [
       ["text/uri-list",              0, 0],
       ["text/plain",                 0, 1],
       ["application/x-kde-urilist", 0, 2],
       ["STRING",                     0, 3]
     ]
-    tv.drag_dest_set(Gtk::DestDefaults::ALL, targets, :copy)
-    tv.signal_connect("drag-data-received") do |_widget, context, _x, _y, data, _info, time|
+
+    scroll.drag_dest_set(Gtk::DestDefaults::ALL, targets, :copy)
+    scroll.signal_connect("drag-data-received") do |_widget, context, _x, _y, data, _info, time|
       uris = data.uris
       if uris.nil? || uris.empty?
         raw = data.text || data.data&.pack('C*')&.force_encoding('UTF-8')
@@ -157,12 +163,7 @@ class OnlyPdfApp
       procesar_arrastre(uris || [], modo)
       context.finish(success: true, delete: false, time: time)
     end
-    
-    instance_variable_set("@tv_#{modo}", tv)
 
-    scroll = Gtk::ScrolledWindow.new
-    scroll.add(tv)
-    # CORRECCIÓN: expand y fill en true para que el recuadro ocupe todo el espacio disponible
     vbox.pack_start(scroll, expand: true, fill: true, padding: 5)
 
     hbox_btns = Gtk::Box.new(:horizontal, 10)
@@ -201,8 +202,6 @@ class OnlyPdfApp
 
     vbox
   end
-
-  # --- VISTA DEL VISOR DE PDF ---
 
   def crear_vista_visor(titulo)
     vbox = Gtk::Box.new(:vertical, 10)
@@ -316,21 +315,14 @@ class OnlyPdfApp
     vbox
   end
 
-  # --- LÓGICA DEL VISOR ---
-
   def cargar_pdf_en_visor(ruta)
     unless defined?(Poppler)
-      return mostrar_msj("Error", "La gema 'poppler' no está instalada. No se puede visualizar el PDF.")
+      return mostrar_msj("Error", "La gema 'poppler' no está instalada.")
     end
 
     begin
-      # ruta ya llega como path limpio (sin file://)
       ruta_limpia = ruta.strip
-      if Gem.win_platform?
-        uri = "file:///#{ruta_limpia.gsub('\\', '/')}"
-      else
-        uri = "file://#{ruta_limpia}"
-      end
+      uri = Gem.win_platform? ? "file:///#{ruta_limpia.gsub('\\', '/')}" : "file://#{ruta_limpia}"
       
       @pdf_documento_actual = Poppler::Document.new(uri)
       @total_paginas_pdf = @pdf_documento_actual.n_pages
@@ -342,7 +334,7 @@ class OnlyPdfApp
       actualizar_lbl_zoom
       @area_visor.queue_draw 
     rescue => e
-      mostrar_msj("Error al leer PDF", "No se pudo abrir el documento: #{e.message}")
+      mostrar_msj("Error al leer PDF", "No se pudo abrir: #{e.message}")
       @pdf_documento_actual = nil
     end
   end
@@ -399,14 +391,11 @@ class OnlyPdfApp
   def dibujar_pagina_pdf(cr, width, height)
     cr.set_source_rgb(1.0, 1.0, 1.0)
     cr.paint
-    
     return unless @pdf_documento_actual
-
     pagina = @pdf_documento_actual.get_page(@pagina_actual_pdf)
     return unless pagina
 
     w, h = pagina.size 
-    
     viewport = @area_visor.parent
     viewport_w = viewport.allocated_width
     viewport_h = viewport.allocated_height
@@ -414,27 +403,19 @@ class OnlyPdfApp
     escala_x = viewport_w.to_f / w
     escala_y = viewport_h.to_f / h
     escala_fit = [escala_x, escala_y].min
-    
     escala_final = escala_fit * @zoom_multiplier
     
-    # CORRECCIÓN: Se cambió `widget` por `@area_visor`
     @area_visor.set_size_request((w * escala_final).to_i, (h * escala_final).to_i)
-    
-    offset_x = 0
-    offset_y = 0
     
     logical_w = w * escala_final
     logical_h = h * escala_final
-    
-    offset_x = (viewport_w - logical_w) / 2.0 if logical_w < viewport_w
-    offset_y = (viewport_h - logical_h) / 2.0 if logical_h < viewport_h
+    offset_x = logical_w < viewport_w ? (viewport_w - logical_w) / 2.0 : 0
+    offset_y = logical_h < viewport_h ? (viewport_h - logical_h) / 2.0 : 0
     
     cr.translate(offset_x, offset_y)
     cr.scale(escala_final, escala_final)
     pagina.render(cr)
   end
-
-  # --- LOGICA GENERAL DE PANTALLAS ---
 
   def cambiar_pantalla(nombre, modo)
     @modo_actual = modo
@@ -444,7 +425,6 @@ class OnlyPdfApp
       @pdf_documento_actual = nil
       @lbl_estado_visor.text = "Arrastra un PDF aquí o usa el botón"
       @area_visor.set_size_request(-1, Gem.win_platform? ? 550 : 300)
-      
       actualizar_controles_visor
       @area_visor.queue_draw
     else
@@ -452,25 +432,26 @@ class OnlyPdfApp
       entry = instance_variable_get("@entry_#{modo}")
       entry.text = "mi_documento" if entry
     end
-
     @stack.set_visible_child_name(nombre)
   end
 
   def procesar_arrastre(uris, modo)
     archivos_validos = []
-    
     uris.each do |uri|
       uri_limpia = uri.strip.chomp("\r").chomp("\n")
       next if uri_limpia.empty? || uri_limpia.start_with?('#')
       
-      ruta = if Gem.win_platform?
-        URI.decode_www_form_component(uri_limpia).sub(/^file:\/\/\//, '').gsub('/', '\\')
-      else
-        # Maneja: file:///ruta, file://localhost/ruta, file://hostname/ruta
-        decoded = URI.decode_www_form_component(uri_limpia)
-        decoded.sub(/^file:\/\/[^\/]*/,'')
+      begin
+        if Gem.win_platform?
+          ruta = URI.decode_www_form_component(uri_limpia).sub(/^file:\/\/\//, '').gsub('/', '\\')
+        else
+          ruta = CGI.unescape(URI.parse(uri_limpia).path)
+        end
+      rescue
+        next
       end
-      next if ruta.empty? || !File.exist?(ruta)
+      
+      next if ruta.nil? || ruta.empty? || !File.exist?(ruta)
       ext = File.extname(ruta).downcase
       
       if [:merge_pdf, :view_pdf].include?(modo) && ext == '.pdf'
@@ -491,10 +472,8 @@ class OnlyPdfApp
 
   def actualizar_lista(modo)
     return if modo == :view_pdf 
-
     tv = instance_variable_get("@tv_#{modo}")
     return unless tv
-
     if @archivos_cargados.empty?
       tv.buffer.text = "\n\n   Esperando archivos..."
     else
@@ -504,103 +483,63 @@ class OnlyPdfApp
   end
 
   def abrir_explorador(modo)
-    titulo = [:merge_pdf, :view_pdf].include?(modo) ? "Selecciona PDFs" : "Selecciona Imágenes (JPG/PNG)"
+    titulo = [:merge_pdf, :view_pdf].include?(modo) ? "Selecciona PDFs" : "Selecciona Imágenes"
     filtro = Gtk::FileFilter.new
-    
-    if [:merge_pdf, :view_pdf].include?(modo)
-      filtro.add_pattern("*.pdf")
-    else
-      filtro.add_pattern("*.jpg")
-      filtro.add_pattern("*.jpeg")
-      filtro.add_pattern("*.png")
-    end
+    if [:merge_pdf, :view_pdf].include?(modo); filtro.add_pattern("*.pdf")
+    else; filtro.add_pattern("*.jpg"); filtro.add_pattern("*.jpeg"); filtro.add_pattern("*.png"); end
 
-    dialog = Gtk::FileChooserDialog.new(
-      title: titulo,
-      parent: @window,
-      action: :open,
-      buttons: [["_Cancelar", :cancel], ["_Abrir", :accept]]
-    )
+    dialog = Gtk::FileChooserDialog.new(title: titulo, parent: @window, action: :open, buttons: [["_Cancelar", :cancel], ["_Abrir", :accept]])
     dialog.add_filter(filtro)
     dialog.select_multiple = (modo != :single_img && modo != :view_pdf)
-    
     if dialog.run == :accept
-      if modo == :view_pdf
-        cargar_pdf_en_visor(dialog.filename)
-      elsif modo == :single_img
-        @archivos_cargados = [dialog.filename]
-      else
-        dialog.filenames.each { |f| @archivos_cargados << f }
-      end
+      if modo == :view_pdf; cargar_pdf_en_visor(dialog.filename)
+      elsif modo == :single_img; @archivos_cargados = [dialog.filename]
+      else; dialog.filenames.each { |f| @archivos_cargados << f }; end
       actualizar_lista(modo)
     end
     dialog.destroy
   end
 
   def procesar_archivos(modo)
-    if @archivos_cargados.empty?
-      return mostrar_msj("Aviso", "¡Agrega al menos un archivo!")
-    end
-
+    return mostrar_msj("Aviso", "¡Agrega archivos!") if @archivos_cargados.empty?
     begin
       case modo
       when :single_img
         ruta_img = @archivos_cargados.first
         nombre = File.basename(ruta_img, ".*")
         ruta_final = File.join(@pdf_dir, "#{nombre}.pdf")
-        
         Prawn::Document.generate(ruta_final, margin: 0) do |pdf|
           pdf.image ruta_img, fit: [pdf.bounds.width, pdf.bounds.height], position: :center, vposition: :center
         end
-
       when :multi_img
         nombre = instance_variable_get("@entry_#{modo}").text.strip
         return mostrar_msj("Aviso", "Escribe un nombre.") if nombre.empty?
-        
         ruta_final = File.join(@pdf_dir, "#{nombre}.pdf")
-        
         Prawn::Document.generate(ruta_final, margin: 0) do |pdf|
           @archivos_cargados.each_with_index do |ruta, i|
             pdf.start_new_page unless i == 0
             pdf.image ruta, fit: [pdf.bounds.width, pdf.bounds.height], position: :center, vposition: :center
           end
         end
-
       when :merge_pdf
         nombre = instance_variable_get("@entry_#{modo}").text.strip
         return mostrar_msj("Aviso", "Escribe un nombre.") if nombre.empty?
-        
         ruta_final = File.join(@pdf_dir, "#{nombre}.pdf")
         pdf_combinado = CombinePDF.new
         @archivos_cargados.each { |ruta| pdf_combinado << CombinePDF.load(ruta) }
         pdf_combinado.save(ruta_final)
       end
 
-      mostrar_msj("¡Éxito!", "Proceso terminado con éxito.\nRevisa la carpeta /PDFS/ en el escritorio.")
+      mostrar_msj("¡Éxito!", "PDF creado en /PDFS/.")
       @archivos_cargados.clear
       actualizar_lista(modo)
-      if Gem.win_platform?
-        system("explorer #{@pdf_dir.gsub('/', '\\')}")
-      else
-        system("xdg-open '#{@pdf_dir}'")
-      end
-      
-    rescue => e
-      mostrar_msj("Error Crítico", "Error: #{e.message}")
-    end
+      system(Gem.win_platform? ? "explorer #{@pdf_dir.gsub('/', '\\')}" : "xdg-open '#{@pdf_dir}'")
+    rescue => e; mostrar_msj("Error", e.message); end
   end
 
   def mostrar_msj(titulo, msg)
-    md = Gtk::MessageDialog.new(
-      parent: @window,
-      flags: :destroy_with_parent,
-      type: :info,
-      buttons: :ok,
-      message: msg
-    )
-    md.title = titulo
-    md.run
-    md.destroy
+    md = Gtk::MessageDialog.new(parent: @window, type: :info, buttons: :ok, message: msg)
+    md.title = titulo; md.run; md.destroy
   end
 end
 
